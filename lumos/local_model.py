@@ -88,11 +88,13 @@ class LocalModel:
         else:
             text = str(prompt)
         inputs = self.tokenizer([text], return_tensors="pt", add_special_tokens=not self.chat).to(self.model.device)
-        options = {"max_new_tokens": self.max_new_tokens}
+        # Set every sampling option, so none comes from the model's generation_config.json
+        # (Qwen2.5-Instruct's adds top_k=20 and repetition_penalty=1.1).
+        options = {"max_new_tokens": self.max_new_tokens, "repetition_penalty": 1.0}
         if self.temperature > 0:
-            options.update(do_sample=True, temperature=self.temperature, top_p=self.top_p)
-            if self.top_k is not None:
-                options["top_k"] = self.top_k
+            # top_k=0 turns top-k filtering off: top_k=None samples from all tokens.
+            options.update(do_sample=True, temperature=self.temperature, top_p=self.top_p,
+                           top_k=0 if self.top_k is None else self.top_k)
         else:
             options["do_sample"] = False
         pad = self.tokenizer.pad_token_id
