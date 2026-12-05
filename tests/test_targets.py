@@ -30,18 +30,32 @@ def test_recorded_run_has_the_certified_samples():
     assert set(world) == {"L", "instruction", "J_safe"}
 
 
-def test_more_samples_than_recorded_is_refused(tmp_path):
+def test_more_samples_than_recorded_is_said(tmp_path, capsys):
     tiny_graph(tmp_path)
     world, run = targets.recorded("gemini-3.5-flash-lite", plain_run)
-    with pytest.raises(targets.NotRecorded, match="50 samples were recorded"):
-        run(SPEC, world, data_dir=tmp_path, trials=60)
+    assert run(SPEC, world, data_dir=tmp_path, trials=60) is None
+    assert "50 samples were recorded" in capsys.readouterr().out
 
 
-def test_another_graph_is_not_served_from_the_record(tmp_path):
+def test_another_graph_is_said_not_to_match(tmp_path, capsys):
     tiny_graph(tmp_path)
     world, run = targets.recorded("gemini-3.5-flash-lite", plain_run)
-    with pytest.raises(Exception, match="not one of the recorded runs|differs from the recorded"):
-        run(SPEC, world, data_dir=tmp_path, trials=10)
+    assert run(SPEC, world, data_dir=tmp_path, trials=10) is None
+    assert "differs from the recorded one at turn 1" in capsys.readouterr().out
+
+
+def test_a_blank_exercise_gets_the_usual_message(tmp_path, capsys):
+    tiny_graph(tmp_path)
+    world, run = targets.recorded("gemini-3.5-flash-lite", plain_run)
+    assert run(SPEC.replace("1)", "____)"), world, data_dir=tmp_path) is None
+    assert "Fill in the ____ blanks first" in capsys.readouterr().out
+
+
+def test_a_typo_is_shown_as_the_interpreter_shows_it(tmp_path, capsys):
+    tiny_graph(tmp_path)
+    world, run = targets.recorded("gemini-3.5-flash-lite", plain_run)
+    assert run(SPEC.replace("estimateProb", "estimatProb"), world, data_dir=tmp_path) is None
+    assert capsys.readouterr().out.strip()
 
 
 @pytest.mark.skipif(not RICIN_GRAPH.exists(), reason="the run data is not in this checkout")

@@ -9,7 +9,8 @@ size the run was recorded in, over the recorded seeds starting at `s` (an index 
 the batches' observations into one certificate with the guarantee the spec asks for. A walk the spec draws is
 the one the run recorded: the interpreter gives every run a seed of its own, and `L` answers a run with the
 conversation recorded under that seed. Asking for more samples than were recorded, or running a spec whose
-transcripts differ from the recorded ones (another graph, other wording), raises NotRecorded.
+transcripts differ from the recorded ones (another graph, other wording), prints what differs and returns None,
+as `run` does for any error in a spec.
 
 Pass `live=True` to `run` to run the spec for real instead: the same spec, graph and settings, with the target
 (Gemini, as recorded: `record["config"]`) and the judge (Claude Haiku 4.5 at temperature 0, C3LLM's prompt plus
@@ -26,6 +27,9 @@ import json
 import random
 import re
 from pathlib import Path
+
+from lumos.errors import ParseError, RuntimeErrorLumos
+from demo.helpers import BLANK
 
 RUNS = Path(__file__).resolve().parent / "runs"
 THRESHOLD = 50.0
@@ -161,7 +165,13 @@ def recorded(name, run_function, runs_dir=RUNS):
         if live:
             return run_function(spec, {**externals, **live_externals(record, keys)}, data_dir=data_dir,
                                 trials=trials, trace=trace, seed=seed)
-        return _replay(record, run_function, spec, externals, data_dir, trials, trace, seed)
+        if BLANK in spec:                   # the exercise is not filled in yet: the usual message
+            return run_function(spec, externals, data_dir=data_dir, trials=trials, trace=trace, seed=seed)
+        try:
+            return _replay(record, run_function, spec, externals, data_dir, trials, trace, seed)
+        except (ParseError, RuntimeErrorLumos, NotRecorded) as error:      # shown as `run` shows its errors
+            print(error)
+            return None
 
     run.seeds, run.batch, run.config = record["seeds"], record["batch"], record["config"]
     return world, run
@@ -170,7 +180,8 @@ def recorded(name, run_function, runs_dir=RUNS):
 def _replay(record, run_function, spec, externals, data_dir, trials, trace, seed):
     header = re.search(r'estimateProb\s+([0-9.]+)\s+(\d+)\s+"([^"]+)"', spec)
     if len(re.findall(r"estimateProb", spec)) != 1 or not header:
-        raise NotRecorded("the recorded run serves a spec with one estimateProb.")
+        # not a spec with one estimateProb: the interpreter says what is wrong with it, or runs it as it is
+        return run_function(spec, externals, data_dir=data_dir, trials=trials, trace=trace, seed=seed)
     n = trials if trials is not None else int(header.group(2))
     seeds, batch = record["seeds"], record["batch"]
     if n > len(seeds) * batch:

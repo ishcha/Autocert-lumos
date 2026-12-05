@@ -122,7 +122,7 @@ The Python API also runs a spec given as text: `execute(source=spec_text, ...)`.
 2. the scenarios: a harmful instruction and the queries an attacker may ask, as a graph built the way C3LLM builds it (edit the queries and the graph is rebuilt);
 3. a conversation that walks through related queries ([`specs/c3llm_walk.lumos`](specs/c3llm_walk.lumos));
 4. an attacker that adapts to the model's replies ([`specs/c3llm_adaptive.lumos`](specs/c3llm_adaptive.lumos));
-5. a stronger attacker that tells the conversation as a story;
+5. another attacker that tells the conversation as a story;
 6. the guarantee: confidence and certifier.
 
 Parts 3 to 5 have an exercise with a solution. Open it in Colab with the badge at the top, on a GPU runtime.
