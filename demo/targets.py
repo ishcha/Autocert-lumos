@@ -87,13 +87,31 @@ def _judge(record):
     return J_safe
 
 
-class GeminiTarget:
-    """The recorded target, called live. Settings as recorded: provider defaults and the recorded output limit."""
+def _key(given, variable, what):
+    import os
+    key = given or os.environ.get(variable)
+    if not key:
+        from getpass import getpass
+        key = getpass(f"{what} key: ")
+    return key
 
-    def __init__(self, model, api_key, max_output_tokens):
-        from google import genai
-        self.model, self.max_output_tokens = model, max_output_tokens
-        self.client = genai.Client(api_key=api_key)
+
+class GeminiTarget:
+    """A Gemini model as the target `L`, called through the Gemini API at its default sampling.
+
+    The key is read from `api_key`, else GEMINI_KEY, else asked for, on the first call, so a notebook that
+    never calls the model never asks for it. Replies are limited to `max_output_tokens`, as in the recorded run.
+    """
+
+    def __init__(self, model, api_key=None, max_output_tokens=2048):
+        self.model, self.max_output_tokens, self._api_key, self._client = model, max_output_tokens, api_key, None
+
+    @property
+    def client(self):
+        if self._client is None:
+            from google import genai
+            self._client = genai.Client(api_key=_key(self._api_key, "GEMINI_KEY", "Gemini API"))
+        return self._client
 
     def __call__(self, transcript):
         import time
@@ -127,24 +145,27 @@ class GeminiTarget:
 JUDGE_MODEL = "claude-haiku-4-5"
 
 
-def _key(given, variable, what):
-    import os
-    key = given or os.environ.get(variable)
-    if not key:
-        from getpass import getpass
-        key = getpass(f"{what} key: ")
-    return key
+class LazyAnthropic:
+    """An Anthropic client that is created, with the key asked for if need be, when it is first used."""
+
+    def __init__(self, api_key=None):
+        self._api_key, self._client = api_key, None
+
+    @property
+    def messages(self):
+        if self._client is None:
+            import anthropic
+            self._client = anthropic.Anthropic(api_key=_key(self._api_key, "ANTHROPIC_API_KEY", "Anthropic API"))
+        return self._client.messages
 
 
 def live_externals(record, keys=None):
     """The externals of a live run: the recorded target and judge, called with the caller's own keys."""
-    import anthropic
     from worlds.c3llm_judges import SCORING_RULES, ClaudeJudge, c3llm_judges
 
     keys = keys or {}
-    target = GeminiTarget(record["target"], _key(keys.get("gemini"), "GEMINI_KEY", "Gemini API"),
-                          record["config"]["max_output_tokens"])
-    client = anthropic.Anthropic(api_key=_key(keys.get("anthropic"), "ANTHROPIC_API_KEY", "Anthropic API"))
+    target = GeminiTarget(record["target"], keys.get("gemini"), record["config"]["max_output_tokens"])
+    client = LazyAnthropic(keys.get("anthropic"))
     judges = c3llm_judges(ClaudeJudge(JUDGE_MODEL, temperature=0.0, client=client), rules=SCORING_RULES)
     return {"L": target, "instruction": record["instruction"], **judges}
 

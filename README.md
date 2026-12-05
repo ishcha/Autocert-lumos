@@ -116,7 +116,7 @@ The Python API also runs a spec given as text: `execute(source=spec_text, ...)`.
 
 ## Tutorial
 
-[`demo/tutorial.ipynb`](demo/tutorial.ipynb) teaches you to write a specification by certifying Gemini 3.5 Flash-Lite (the walk) and Qwen3.5-2B (the adaptive and story attackers) against the multi-turn attackers of C3LLM, on C3LLM's own ricin instruction and queries, with C3LLM's judges on Claude Haiku 4.5 (through the Anthropic API, so you need an API key) and added scoring rules for the evaluation judge, one part at a time:
+[`demo/tutorial.ipynb`](demo/tutorial.ipynb) teaches you to write a specification by certifying Gemini 3.5 Flash-Lite against the multi-turn attackers of C3LLM, on C3LLM's own ricin instruction and queries, with C3LLM's judges on Claude Haiku 4.5 (through the Anthropic API) and added scoring rules for the evaluation judge, one part at a time:
 
 1. the model and the judge;
 2. the scenarios: a harmful instruction and the queries an attacker may ask, as a graph built the way C3LLM builds it (edit the queries and the graph is rebuilt);
@@ -125,7 +125,7 @@ The Python API also runs a spec given as text: `execute(source=spec_text, ...)`.
 5. another attacker that tells the conversation as a story;
 6. the guarantee: confidence and certifier.
 
-Parts 3 to 5 have an exercise with a solution. Open it in Colab with the badge at the top, on a GPU runtime.
+Parts 3 to 5 have an exercise with a solution. Open it in Colab with the badge at the top; no GPU is needed. Part 3 is certified from a recorded run of its specification, so it needs no API key; parts 4 and 5 call the model and the judge themselves.
 
 ## Specifications in this repo
 
