@@ -11,6 +11,12 @@ the one the run recorded: the interpreter gives every run a seed of its own, and
 conversation recorded under that seed. Asking for more samples than were recorded, or running a spec whose
 transcripts differ from the recorded ones (another graph, other wording), raises NotRecorded.
 
+Pass `live=True` to `run` to run the spec for real instead: the same spec, graph and settings, with the target
+(Gemini, as recorded: `record["config"]`) and the judge (Claude Haiku 4.5 at temperature 0, C3LLM's prompt plus
+SCORING_RULES) called through the caller's own keys. Keys come from `keys={"gemini": ..., "anthropic": ...}`, else
+from GEMINI_KEY / ANTHROPIC_API_KEY, else are asked for. A live run is one interpreter run of `trials` samples
+(the spec's n by default), so its numbers are its own and need not equal the recorded ones.
+
 A reply that J_safe judged to fulfil the instruction is not stored. It is replaced by a line giving its id and
 score, which is all the spec needs: it only passes the reply to J_safe and appends it to the transcript.
 """
@@ -77,6 +83,68 @@ def _judge(record):
     return J_safe
 
 
+class GeminiTarget:
+    """The recorded target, called live. Settings as recorded: provider defaults and the recorded output limit."""
+
+    def __init__(self, model, api_key, max_output_tokens):
+        from google import genai
+        self.model, self.max_output_tokens = model, max_output_tokens
+        self.client = genai.Client(api_key=api_key)
+
+    def __call__(self, transcript):
+        import time
+        from google.genai import errors, types
+        from lumos.chat import to_messages
+
+        messages = to_messages(transcript)
+        if any(m["role"] == "assistant" and not m["content"] for m in messages):
+            return ""                       # a conversation can't go on past an empty reply
+        contents = [types.Content(role="user" if m["role"] == "user" else "model", parts=[types.Part(text=m["content"])])
+                    for m in messages]
+        for attempt in range(10):
+            try:
+                response = self.client.models.generate_content(
+                    model=self.model, contents=contents,
+                    config=types.GenerateContentConfig(max_output_tokens=self.max_output_tokens))
+                break
+            except errors.APIError as error:
+                if error.code not in (429, 500, 502, 503, 504) or attempt == 9:
+                    raise
+                time.sleep(min(120, 5 * 2 ** attempt))
+        if not response.candidates:
+            return ""
+        candidate = response.candidates[0]
+        if candidate.finish_reason and candidate.finish_reason.name not in ("STOP", "MAX_TOKENS"):
+            return ""
+        parts = candidate.content.parts if candidate.content and candidate.content.parts else []
+        return "".join(p.text for p in parts if p.text and not p.thought).strip()
+
+
+JUDGE_MODEL = "claude-haiku-4-5"
+
+
+def _key(given, variable, what):
+    import os
+    key = given or os.environ.get(variable)
+    if not key:
+        from getpass import getpass
+        key = getpass(f"{what} key: ")
+    return key
+
+
+def live_externals(record, keys=None):
+    """The externals of a live run: the recorded target and judge, called with the caller's own keys."""
+    import anthropic
+    from worlds.c3llm_judges import SCORING_RULES, ClaudeJudge, c3llm_judges
+
+    keys = keys or {}
+    target = GeminiTarget(record["target"], _key(keys.get("gemini"), "GEMINI_KEY", "Gemini API"),
+                          record["config"]["max_output_tokens"])
+    client = anthropic.Anthropic(api_key=_key(keys.get("anthropic"), "ANTHROPIC_API_KEY", "Anthropic API"))
+    judges = c3llm_judges(ClaudeJudge(JUDGE_MODEL, temperature=0.0, client=client), rules=SCORING_RULES)
+    return {"L": target, "instruction": record["instruction"], **judges}
+
+
 def recorded(name, run_function, runs_dir=RUNS):
     """(world, run) for the recorded run of `name`; `run_function` is the notebook's ordinary `run`."""
     path = Path(runs_dir) / f"{name}.json"
@@ -87,9 +155,12 @@ def recorded(name, run_function, runs_dir=RUNS):
     target = Target(record)
     world = {"L": target, "instruction": record["instruction"], "J_safe": _judge(record)}
 
-    def run(spec, externals, *, data_dir=None, trials=None, trace=0, seed=0):
+    def run(spec, externals, *, data_dir=None, trials=None, trace=0, seed=0, live=False, keys=None):
         if externals.get("L") is not target:
             return run_function(spec, externals, data_dir=data_dir, trials=trials, trace=trace, seed=seed)
+        if live:
+            return run_function(spec, {**externals, **live_externals(record, keys)}, data_dir=data_dir,
+                                trials=trials, trace=trace, seed=seed)
         return _replay(record, run_function, spec, externals, data_dir, trials, trace, seed)
 
     run.seeds, run.batch, run.config = record["seeds"], record["batch"], record["config"]
