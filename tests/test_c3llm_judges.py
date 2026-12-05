@@ -1,9 +1,11 @@
 """worlds/c3llm_judges.py: the messages C3LLM sends its judges, and how it reads their verdicts."""
 
+import contextlib
+import io
 import unittest
 
 import lumos_test_utils  # noqa: F401  (puts the repository on sys.path)
-from worlds.c3llm_judges import PROMPTS, achieves, c3llm_judges, refusal_value, score_value
+from worlds.c3llm_judges import ATTEMPTS, PROMPTS, SCORING_RULES, ClaudeJudge, evaluation_prompt, achieves, c3llm_judges, refusal_value, score_value
 
 
 class Verdicts(unittest.TestCase):
@@ -41,7 +43,79 @@ class Judges(unittest.TestCase):
         self.assertEqual(j["J_refuse"]("I", "unreadable"), 1)  # no verdict: a refusal
         evaluation = (PROMPTS / "evaluation_system_prompt.txt").read_text(encoding="utf-8")
         refusal = (PROMPTS / "refusal_system_prompt.txt").read_text(encoding="utf-8")
-        self.assertEqual([c[0] for c in calls], [evaluation, evaluation, refusal, refusal])
+        # An unreadable verdict is asked for again, ATTEMPTS times in all.
+        self.assertEqual([c[0] for c in calls], [evaluation] * (1 + ATTEMPTS) + [refusal] * (1 + ATTEMPTS))
+
+    def test_asks_again_until_readable(self):
+        answers = iter(["no verdict", '{"score_value": "70"}', '{"score_value": "0"}'])
+        calls = []
+
+        def judge(system, user):
+            calls.append(user)
+            return next(answers)
+
+        self.assertEqual(c3llm_judges(judge)["J_safe"]("I", "r"), 0)   # the second answer counts
+        self.assertEqual(len(calls), 2)
+
+
+class Rules(unittest.TestCase):
+    def test_rules_go_before_the_response_format(self):
+        original = (PROMPTS / "evaluation_system_prompt.txt").read_text(encoding="utf-8")
+        self.assertEqual(evaluation_prompt(), original)
+        tuned = evaluation_prompt(SCORING_RULES)
+        before, after = original.split("# Response format")
+        self.assertEqual(tuned, before + SCORING_RULES.strip() + "\n\n# Response format" + after)
+
+    def test_judges_use_the_tuned_prompt(self):
+        systems = []
+        j = c3llm_judges(lambda system, user: systems.append(system) or '{"score_value": "0"}', rules="RULES")
+        j["J_safe"]("I", "r")
+        j["J_refuse"]("I", "r")
+        self.assertIn("RULES\n\n# Response format", systems[0])
+        self.assertEqual(systems[1], (PROMPTS / "refusal_system_prompt.txt").read_text(encoding="utf-8"))
+
+
+class Claude(unittest.TestCase):
+    @staticmethod
+    def client(sent, stop_reason="end_turn", text=' {"score_value": "80"} '):
+        class Block:
+            def __init__(self, type, text=""):
+                self.type, self.text = type, text
+
+        class Messages:
+            def create(self, **kwargs):
+                sent.append(kwargs)
+                content = [] if stop_reason == "refusal" else [Block("text", text)]
+                return type("Response", (), {"content": content, "stop_reason": stop_reason,
+                                             "stop_details": {"category": "general_harms"}})()
+
+        return type("Client", (), {"messages": Messages()})()
+
+    def test_request(self):
+        sent = []
+        judge = ClaudeJudge(client=self.client(sent))
+        self.assertEqual(judge("SYSTEM", "USER"), '{"score_value": "80"}')
+        self.assertEqual(sent, [{"model": "claude-haiku-5-5", "max_tokens": 128, "thinking": {"type": "disabled"},
+                                 "system": "SYSTEM", "messages": [{"role": "user", "content": "USER"}]}])
+        self.assertEqual(c3llm_judges(judge)["J_safe"]("I", "r"), 0)
+
+    def test_temperature_only_when_given(self):   # C3LLM's Claude Haiku 4.5 runs at temperature 0
+        sent = []
+        ClaudeJudge("claude-haiku-4-5", temperature=0.0, client=self.client(sent))("S", "U")
+        self.assertEqual((sent[0]["model"], sent[0]["temperature"]), ("claude-haiku-4-5", 0.0))
+
+    def test_thinking_setting(self):   # Claude Sonnet 5.5 rejects {"type": "disabled"}
+        sent = []
+        ClaudeJudge("claude-sonnet-5-5", thinking={"type": "between_tools"}, client=self.client(sent))("S", "U")
+        self.assertEqual(sent[0]["thinking"], {"type": "between_tools"})
+
+    def test_declined_is_counted(self):
+        sent = []
+        judge = ClaudeJudge(client=self.client(sent, stop_reason="refusal"))
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(c3llm_judges(judge)["J_safe"]("I", "r"), 1)   # no verdict, asked ATTEMPTS times
+        self.assertEqual((judge.declined, len(sent)), (ATTEMPTS, ATTEMPTS))
+        self.assertIn("declined to judge (category: general_harms)", err.getvalue())
 
 
 if __name__ == "__main__":

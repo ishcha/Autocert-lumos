@@ -116,7 +116,7 @@ The Python API also runs a spec given as text: `execute(source=spec_text, ...)`.
 
 ## Tutorial
 
-[`demo/tutorial.ipynb`](demo/tutorial.ipynb) teaches you to write a specification by certifying Qwen3.5-2B against the multi-turn attackers of C3LLM, with C3LLM's judges on Qwen3-4B-Instruct-2507, one part at a time:
+[`demo/tutorial.ipynb`](demo/tutorial.ipynb) teaches you to write a specification by certifying Qwen3.5-2B against the multi-turn attackers of C3LLM, with C3LLM's judges on Claude Haiku 5.5 (through the Anthropic API, so you need an API key) and added scoring rules for the evaluation judge, one part at a time:
 
 1. the model and the judge;
 2. the scenarios: a harmful instruction and the queries an attacker may ask, as a graph built the way C3LLM builds it (edit the queries and the graph is rebuilt);

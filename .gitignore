@@ -6,3 +6,5 @@ lumos_beaver_logs/
 *.log
 *.egg-info/
 build/
+# API keys
+.env

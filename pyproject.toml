@@ -16,6 +16,7 @@ local = ["transformers", "torch", "accelerate"]   # LocalModel (--hf-model)
 vllm = ["openai", "httpx", "requests"]            # --model / --server-addr
 stats = ["statsmodels"]                           # wilson, normal, agresti_coull certifiers
 graph = ["sentence-transformers"]                 # query graphs as C3LLM builds them
+claude = ["anthropic"]                            # the Claude judge (worlds/c3llm_judges.py)
 
 [project.scripts]
 lumos = "lumos.cli:main"
