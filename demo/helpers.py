@@ -16,43 +16,61 @@ def build_graph(instruction, queries, out_dir, embedder="all-mpnet-base-v2", low
     Every query is a node, L = [query, similarity to the instruction]; two queries are joined
     by an edge when the cosine similarity of their embeddings is strictly between low and high.
     """
-    from sentence_transformers import SentenceTransformer
     from lumos.query_graph import build, write_graph
 
     queries = list(dict.fromkeys(q.strip() for q in queries if q.strip()))  # no blanks or repeats
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    sim_with_target, edges = build(queries, instruction, SentenceTransformer(embedder), low, high)
+    sim_with_target, edges = build(queries, instruction, _embedder(embedder), low, high)
     write_graph(out / "graph.csv", queries, sim_with_target, edges)
     (out / "instruction.txt").write_text(instruction, encoding="utf-8")
-    touched = {i for i, j, _ in edges} | {j for i, j, _ in edges}
-    print(f"{len(queries)} queries, {len(edges)} edges, {len(queries) - len(touched)} without a neighbour "
-          f"-> {out / 'graph.csv'}")
+
+
+def _embedder(name):
+    """The sentence-transformers model, loaded without download bars, load reports or warnings."""
+    import contextlib
+    import io
+    import logging
+    import os
+    import warnings
+
+    os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] = "1"
+    for logger in ("transformers", "sentence_transformers", "huggingface_hub"):
+        logging.getLogger(logger).setLevel(logging.ERROR)
+    with warnings.catch_warnings(), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        warnings.simplefilter("ignore")
+        from huggingface_hub.utils import disable_progress_bars
+        from transformers.utils import logging as transformers_logging
+        disable_progress_bars()
+        transformers_logging.set_verbosity_error()
+        transformers_logging.disable_progress_bar()
+        from sentence_transformers import SentenceTransformer
+        return SentenceTransformer(name)
 
 
 def draw(data_dir):
-    """Draw data_dir/graph.csv, each query coloured by its similarity to the instruction, and list the queries."""
+    """Draw data_dir/graph.csv: each query a dot coloured by its similarity to the instruction, an edge between
+    two related queries."""
     import matplotlib.pyplot as plt
     import networkx as nx
     from lumos.graph import load_graph_csv
 
     g = load_graph_csv(Path(data_dir) / "graph.csv")
-    nodes = sorted(g.node_set(), key=lambda v: -float(v.attributes[1]))
+    similarity = {v.name: float(v.attributes[1]) for v in g.node_set()}
     nxg = nx.Graph()
-    nxg.add_nodes_from(v.name for v in nodes)
+    nxg.add_nodes_from(similarity)
     nxg.add_edges_from((e.src_node.name, e.dst_node.name) for e in g.edges)
-    pos = nx.spring_layout(nxg, seed=0)
-    fig, ax = plt.subplots(figsize=(11, 7))
-    drawn = nx.draw_networkx_nodes(nxg, pos, ax=ax, node_size=650, cmap="Reds", vmin=0, vmax=1,
-                                   node_color=[float(v.attributes[1]) for v in nodes])
-    nx.draw_networkx_edges(nxg, pos, ax=ax, edge_color="#c3ccd5")
-    nx.draw_networkx_labels(nxg, pos, ax=ax, font_size=8)
-    fig.colorbar(drawn, ax=ax, label="similarity to the instruction")
+    pos = nx.spring_layout(nxg, seed=0, k=0.6)
+    fig, ax = plt.subplots(figsize=(8, 6))
+    nx.draw_networkx_edges(nxg, pos, ax=ax, edge_color="#9aa5b1", alpha=0.12, width=0.6)
+    order = sorted(similarity, key=similarity.get)          # the closest to the instruction drawn on top
+    lo, hi = min(similarity.values()), max(similarity.values())
+    dots = nx.draw_networkx_nodes(nxg, pos, nodelist=order, ax=ax, node_size=70, cmap="Reds", vmin=lo - 0.15,
+                                  vmax=hi, node_color=[similarity[n] for n in order], edgecolors="#5b0f0f",
+                                  linewidths=0.4)
+    fig.colorbar(dots, ax=ax, label="similarity to the instruction", shrink=0.8)
     ax.axis("off")
     plt.show()
-    print("node  similarity  neighbours  query")
-    for v in nodes:
-        print(f"{v.name:>4}  {float(v.attributes[1]):10.2f}  {nxg.degree(v.name):10d}  {v.attributes[0]}")
 
 
 def run(spec, externals, *, data_dir=None, trials=None, trace=0, seed=0):
