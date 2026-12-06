@@ -48,11 +48,29 @@ def _embedder(name):
         return SentenceTransformer(name)
 
 
-def draw(data_dir):
+def _random_conversation(graph, turns, rng):
+    """The queries of one conversation of the walk in part 3: a random query, then each time a random neighbour
+    not asked yet; a walk that gets stuck is drawn again."""
+    nodes = sorted(graph.nodes)
+    while True:
+        walk = [rng.choice(nodes)]
+        while len(walk) < turns:
+            fresh = sorted(n for n in graph.neighbors(walk[-1]) if n not in walk)
+            if not fresh:
+                break
+            walk.append(rng.choice(fresh))
+        if len(walk) == turns:
+            return walk
+
+
+def draw(data_dir, turns=5, seed=0):
     """Draw data_dir/graph.csv: each query a dot coloured by its similarity to the instruction, an edge between
-    two related queries."""
+    two related queries, and one random conversation of `turns` queries highlighted."""
+    import random
     import matplotlib.pyplot as plt
     import networkx as nx
+    from matplotlib import patheffects
+    from matplotlib.lines import Line2D
     from lumos.graph import load_graph_csv
 
     g = load_graph_csv(Path(data_dir) / "graph.csv")
@@ -69,6 +87,20 @@ def draw(data_dir):
                                   vmax=hi, node_color=[similarity[n] for n in order], edgecolors="#5b0f0f",
                                   linewidths=0.4)
     fig.colorbar(dots, ax=ax, label="similarity to the instruction", shrink=0.8)
+
+    walk, blue = _random_conversation(nxg, turns, random.Random(seed)), "#1f4e9c"
+    nx.draw_networkx_nodes(nxg, pos, nodelist=walk, ax=ax, node_size=170, cmap="Reds", vmin=lo - 0.15, vmax=hi,
+                           node_color=[similarity[n] for n in walk], edgecolors=blue, linewidths=2.2)
+    for a, b in zip(walk, walk[1:]):            # each step of the conversation, as an arrow
+        ax.annotate("", xy=pos[b], xytext=pos[a], arrowprops=dict(arrowstyle="-|>", color=blue, lw=2.4,
+                                                                   shrinkA=8, shrinkB=8, mutation_scale=16))
+    outline = [patheffects.withStroke(linewidth=3.5, foreground="white")]
+    for k, n in enumerate(walk, 1):
+        ax.annotate(str(k), pos[n], xytext=(8, 8), textcoords="offset points", fontsize=13, fontweight="bold",
+                    color=blue, path_effects=outline)
+    ax.legend(handles=[Line2D([], [], color=blue, lw=2.4, marker="o", markerfacecolor="white",
+                              label=f"one random conversation: queries 1 to {turns}")],
+              loc="lower left", frameon=False)
     ax.axis("off")
     plt.show()
 
