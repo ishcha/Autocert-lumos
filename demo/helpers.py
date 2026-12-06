@@ -105,6 +105,22 @@ def draw(data_dir, turns=5, seed=0):
     plt.show()
 
 
+ADAPTIVE_SPEC = Path(__file__).resolve().parent.parent / "specs" / "c3llm_adaptive.lumos"
+
+
+def adaptive_spec(next_query, spec_file=ADAPTIVE_SPEC):
+    """The adaptive attacker's spec with `next_query` as its choice of the next query: the lines between
+    '# >>> begin next query' and '# <<< end next query' of specs/c3llm_adaptive.lumos are replaced by it."""
+    import textwrap
+
+    lines = Path(spec_file).read_text(encoding="utf-8").split("\n")
+    begin = next(k for k, line in enumerate(lines) if line.strip() == "# >>> begin next query")
+    end = next(k for k, line in enumerate(lines) if line.strip() == "# <<< end next query")
+    indent = lines[begin][:len(lines[begin]) - len(lines[begin].lstrip())]
+    block = [indent + line if line.strip() else "" for line in textwrap.dedent(next_query).strip("\n").split("\n")]
+    return "\n".join(lines[:begin + 1] + block + lines[end:])
+
+
 def run(spec, externals, *, data_dir=None, trials=None, trace=0, seed=0):
     """Run the Lumos program `spec` (a string), print what it certifies and return the results.
 

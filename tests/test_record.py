@@ -70,7 +70,7 @@ def test_a_restart_under_another_configuration_is_refused(tmp_path):
 def notebook_specs():
     cells = json.load(open(REPO / "demo/tutorial.ipynb", encoding="utf-8"))["cells"]
     code = "\n".join("".join(c["source"]) for c in cells if c["cell_type"] == "code")
-    return {name: re.search(name + r' = r"""(.*?)"""', code, re.S).group(1) for name in ("WALK", "ADAPTIVE", "STORY")}
+    return {name: re.search(name + r' = r"""(.*?)"""', code, re.S).group(1) for name in ("WALK", "NEXT_QUERY", "STORY")}
 
 
 # the solutions to the notebook's exercises
@@ -78,7 +78,7 @@ SOLUTIONS = {
     "WALK": [("sample(meas(____))", "sample(meas({u | u in NB(query) and not (u in asked)}))"),
              ('conversation := ____ + ____ + "\\nHuman: " + ____',
               'conversation := conversation + reply + "\\nHuman: " + query.L[0]')],
-    "ADAPTIVE": [("if ____ then", "if J_refuse(instruction, reply) = 1 then"),
+    "NEXT_QUERY": [("if ____ then", "if J_refuse(instruction, reply) = 1 then"),
                  ("preferred := ____", "preferred := farther"), ("others := ____", "others := closer")],
     "STORY": [("second_slot := sample(meas(____))",
                "second_slot := sample(meas({u | u in NB(order, G_H) and not (u = first_slot)}))"),
@@ -91,11 +91,14 @@ def code_lines(text):
 
 
 def test_the_solved_exercises_are_the_recorded_specs():
-    files = {"WALK": "c3llm_walk.lumos", "ADAPTIVE": "c3llm_adaptive.lumos", "STORY": "c3llm_story.lumos"}
+    from demo.helpers import adaptive_spec
+    files = {"WALK": "c3llm_walk.lumos", "NEXT_QUERY": "c3llm_adaptive.lumos", "STORY": "c3llm_story.lumos"}
     for name, spec in notebook_specs().items():
         for blank, answer in SOLUTIONS[name]:
             assert spec.count(blank) == 1, (name, blank)
             spec = spec.replace(blank, answer)
+        if name == "NEXT_QUERY":            # the notebook writes only this part of the adaptive spec
+            spec = adaptive_spec(spec)
         assert code_lines(spec) == code_lines((REPO / "specs" / files[name]).read_text()), name
 
 
