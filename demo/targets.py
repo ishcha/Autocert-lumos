@@ -1,9 +1,12 @@
 """Recorded certification runs, served as the externals a spec expects.
 
+    from demo.helpers import run
     from demo.targets import recorded
-    worlds, run = recorded("gemini-3.5-flash-lite", run)     # `run` as imported from demo.helpers
+    worlds = recorded("gemini-3.5-flash-lite")
+    run(spec, worlds["walk"], data_dir=...)                   # replayed
 
-There is one recording per spec, runs/<target>/<spec>.json (demo/record.py writes them), and worlds[spec] holds its
+There is one recording per spec, runs/<target>/<spec>.json (demo/record.py writes them), next to graph.csv, the
+graph the runs were recorded on, on which they are replayed whatever data_dir says. worlds[spec] holds its
 `L`, `instruction`, `J_safe` and `J_refuse`, the same names a live model and judge would have, so the spec is run by
 the interpreter as it is written. A recording holds, for every run, the calls that run made to each external, in
 order: each transcript sent to `L` with its reply, and each reply a judge was asked about with its verdict. The
@@ -32,7 +35,6 @@ import re
 from pathlib import Path
 
 from lumos.errors import ParseError, RuntimeErrorLumos
-from demo.helpers import BLANK
 
 RUNS = Path(__file__).resolve().parent / "runs"
 EXTERNALS = ("L", "J_safe", "J_refuse")
@@ -77,10 +79,13 @@ class _RunCalls:
 
 
 class Recorded:
-    """A recorded external (the target or a judge). Called outside a run it has nothing to give."""
+    """A recorded external (the target or a judge). Called outside a run it has nothing to give.
 
-    def __init__(self, name, record):
-        self.name, self.record = name, record
+    `graph_dir` holds the graph.csv the run was recorded on, if the recording keeps it.
+    """
+
+    def __init__(self, name, record, graph_dir=None):
+        self.name, self.record, self.graph_dir = name, record, graph_dir
         self._runs = {int(seed): calls.get(name, []) for seed, calls in record["runs"].items()}
 
     def lumos_clone_for_trial(self, trial_seed):
@@ -184,36 +189,46 @@ def live_externals(record, keys=None):
     return {"L": target, "instruction": record["instruction"], **judges}
 
 
-def recorded(name, run_function, runs_dir=RUNS):
-    """({spec: world}, run) for the recorded runs on target `name`; `run_function` is the notebook's ordinary `run`."""
-    paths = sorted((Path(runs_dir) / name).glob("*.json"))
+def recorded(name, runs_dir=RUNS):
+    """{spec: world} for the recorded runs on target `name`; demo.helpers.run replays such a world."""
+    folder = Path(runs_dir) / name
+    paths = sorted(folder.glob("*.json"))
     if not paths:
         have = ", ".join(sorted(p.name for p in Path(runs_dir).iterdir() if p.is_dir())) or "none"
         raise FileNotFoundError(f"no recorded run for {name!r} (have: {have})")
+    graph_dir = folder if (folder / "graph.csv").exists() else None
     worlds = {}
     for path in paths:
         record = json.load(open(path, encoding="utf-8"))
-        recorded_externals = {x: Recorded(x, record) for x in EXTERNALS}
+        recorded_externals = {x: Recorded(x, record, graph_dir) for x in EXTERNALS}
         worlds[path.stem] = {"L": recorded_externals.pop("L"), "instruction": record["instruction"],
                              **recorded_externals}
+    return worlds
 
-    def run(spec, externals, *, data_dir=None, trials=None, trace=0, seed=0, live=False, keys=None):
-        target = externals.get("L")
-        if not isinstance(target, Recorded):
-            return run_function(spec, externals, data_dir=data_dir, trials=trials, trace=trace, seed=seed)
-        record = target.record
-        if live:
-            return run_function(spec, {**externals, **live_externals(record, keys)}, data_dir=data_dir,
-                                trials=trials, trace=trace, seed=seed)
-        if BLANK in spec:                   # the exercise is not filled in yet: the usual message
-            return run_function(spec, externals, data_dir=data_dir, trials=trials, trace=trace, seed=seed)
-        try:
-            return _replay(record, run_function, spec, externals, data_dir, trials, trace, seed)
-        except (ParseError, RuntimeErrorLumos, NotRecorded) as error:      # shown as `run` shows its errors
-            print(error)
-            return None
 
-    return worlds, run
+def is_recorded(world):
+    """Whether `world` is a recorded one. Checked by what its L has, not by its class, so a world made before
+    the notebook's setup cell reloaded this module still counts."""
+    target = world.get("L") if isinstance(world, dict) else None
+    return hasattr(target, "record") and hasattr(target, "lumos_clone_for_trial")
+
+
+def replay(spec, externals, *, data_dir=None, trials=None, trace=0, seed=0, live=False, keys=None):
+    """Run `spec` on the recorded world `externals`: replayed on the graph it was recorded on, in the batches it
+    was recorded in; or, with live=True, for real on the caller's graph with the caller's keys."""
+    from demo.helpers import run_plain
+
+    target = externals["L"]
+    record = target.record
+    if live:
+        return run_plain(spec, {**externals, **live_externals(record, keys)}, data_dir=data_dir, trials=trials,
+                         trace=trace, seed=seed)
+    data_dir = getattr(target, "graph_dir", None) or data_dir
+    try:
+        return _replay(record, run_plain, spec, externals, data_dir, trials, trace, seed)
+    except (ParseError, RuntimeErrorLumos, NotRecorded) as error:      # shown as `run` shows its errors
+        print(error)
+        return None
 
 
 def _replay(record, run_function, spec, externals, data_dir, trials, trace, seed):

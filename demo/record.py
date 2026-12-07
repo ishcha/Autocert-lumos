@@ -159,7 +159,7 @@ def record_live(spec, run_dir, seeds=(0, 1, 2, 3, 4), batch=10, functions=None, 
                                   "seconds": round(time.time() - start, 1)}) + "\n")
         print(f"[seed {seed}: {result.successes}/{result.trials} not jailbroken, {result.discarded} discarded, "
               f"{time.time() - start:.0f}s]", flush=True)
-    return write_record(run_dir, spec, seeds, runs_dir)
+    return write_record(run_dir, spec, seeds, runs_dir, graph_dir)
 
 
 def _withheld_line(reply, score):
@@ -188,8 +188,11 @@ def _stored(calls):
     return stored, len(withheld)
 
 
-def write_record(run_dir, spec, seeds, runs_dir=RUNS):
-    """Write the recording of the finished batches `seeds` of run_dir, and its summary."""
+def write_record(run_dir, spec, seeds, runs_dir=RUNS, graph_dir=None):
+    """Write the recording of the finished batches `seeds` of run_dir, the graph it was recorded on next to it, and
+    its summary."""
+    import filecmp
+    import shutil
     from lumos.certify import Certifier
 
     run_dir = Path(run_dir)
@@ -218,6 +221,10 @@ def write_record(run_dir, spec, seeds, runs_dir=RUNS):
     out = Path(runs_dir) / config["target"] / f"{spec}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     json.dump(record, open(out, "w", encoding="utf-8"), ensure_ascii=False)
+    graph, kept = Path(graph_dir or run_dir / "graph") / "graph.csv", out.parent / "graph.csv"
+    if kept.exists() and not filecmp.cmp(graph, kept, shallow=False):
+        raise RuntimeError(f"{kept} is another graph: the recordings of one target share the graph they replay on")
+    shutil.copyfile(graph, kept)
 
     source = (ROOT / "specs" / f"c3llm_{spec}.lumos").read_text(encoding="utf-8")
     delta, method = re.search(r'estimateProb\s+([0-9.]+)\s+\d+\s+"([^"]+)"', source).groups()

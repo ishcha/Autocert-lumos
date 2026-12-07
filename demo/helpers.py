@@ -63,63 +63,101 @@ def _random_conversation(graph, turns, rng):
             return walk
 
 
+def _edge_point(center, half, toward):
+    """Where the line from `center` toward the point `toward` leaves the box of half-size `half`."""
+    dx, dy = toward[0] - center[0], toward[1] - center[1]
+    t = min(half[0] / abs(dx) if dx else float("inf"), half[1] / abs(dy) if dy else float("inf"))
+    return center[0] + t * dx, center[1] + t * dy
+
+
 def draw(data_dir, turns=5, related=5, seed=0):
-    """Draw a small part of data_dir/graph.csv, at most turns + related queries, each in a box coloured by its
-    similarity to the instruction: one random conversation of `turns` queries (numbered blue arrows), and up to
-    `related` other queries, each joined by a grey line to the query of the conversation it is related to."""
+    """Draw a small part of data_dir/graph.csv, at most turns + related queries, each in a box with its text: one
+    random conversation of `turns` queries (blue, numbered, with arrows), and up to `related` other queries, each
+    joined by a dashed line to the query of the conversation it is related to."""
+    import itertools
     import random
     import textwrap
     import matplotlib.pyplot as plt
     import networkx as nx
-    from matplotlib import cm, colors
     from lumos.graph import load_graph_csv
 
     g = load_graph_csv(Path(data_dir) / "graph.csv")
     text = {v.name: v.attributes[0] for v in g.node_set()}
-    similarity = {v.name: float(v.attributes[1]) for v in g.node_set()}
     nxg = nx.Graph()
     nxg.add_nodes_from(text)
     nxg.add_edges_from((e.src_node.name, e.dst_node.name) for e in g.edges)
     rng = random.Random(seed)
     walk = _random_conversation(nxg, turns, rng)
-
-    # the conversation left to right; one related query above or below each of its queries
-    step = 4.2
-    pos, anchor = {n: (step * k, 0.0) for k, n in enumerate(walk)}, {}
-    for k, n in enumerate(walk[:related]):
-        others = sorted(m for m in nxg.neighbors(n) if m not in pos)
+    anchor = {}                                 # a related query -> the query of the conversation it is related to
+    for n in walk[:related]:
+        others = sorted(m for m in nxg.neighbors(n) if m not in walk and m not in anchor)
         if others:
-            m = rng.choice(others)
-            pos[m], anchor[m] = (step * k, 2.9 if k % 2 == 0 else -2.9), n
+            anchor[rng.choice(others)] = n
+    shown = nx.Graph()
+    shown.add_edges_from(zip(walk, walk[1:]))
+    shown.add_edges_from(anchor.items())
+    layout = nx.kamada_kawai_layout(shown)
 
-    fig, ax = plt.subplots(figsize=(16, 8))
-    ax.set_xlim(-2, step * (turns - 1) + 2)
-    ax.set_ylim(-4.4, 4.4)
+    fig, ax = plt.subplots(figsize=(14, 8.5))
     ax.axis("off")
-    shade = cm.ScalarMappable(colors.Normalize(min(similarity.values()), max(similarity.values())), "Reds")
-    blue, boxes = "#1f4e9c", {}
+    blue, grey = "#4a6fa5", "#9aa5b1"
+    pos = {n: (7 + 7.5 * x, 4.25 + 4.8 * y) for n, (x, y) in layout.items()}
+    boxes = {}
     for n, (x, y) in pos.items():
         on_walk = n in walk
-        face = shade.cmap(0.08 + 0.5 * shade.norm(similarity[n]))     # light enough to read the text on
-        boxes[n] = ax.text(x, y, textwrap.fill(text[n], 26), ha="center", va="center", fontsize=8.5, zorder=3,
-                           bbox=dict(boxstyle="round,pad=0.5", fc=face, ec=blue if on_walk else "#8a94a0",
-                                     lw=2.2 if on_walk else 0.8))
-    fig.canvas.draw()                         # the boxes get their size, so lines can stop at their edges
-    patch = {n: box.get_bbox_patch() for n, box in boxes.items()}
-    for m, n in anchor.items():               # a related query
-        ax.annotate("", xy=pos[n], xytext=pos[m], zorder=1, arrowprops=dict(
-            arrowstyle="-", color="#9aa5b1", lw=1.2, linestyle="--", patchA=patch[m], patchB=patch[n]))
-    for a, b in zip(walk, walk[1:]):          # the conversation, from the right edge of a box to the left of the next
-        ax.annotate("", xy=(0, 0.5), xycoords=boxes[b], xytext=(1, 0.5), textcoords=boxes[a], zorder=2,
-                    arrowprops=dict(arrowstyle="-|>,head_length=0.9,head_width=0.5", color=blue, lw=2.6,
-                                    mutation_scale=20, shrinkA=7, shrinkB=7))
-    to_data = ax.transData.inverted()
-    for k, n in enumerate(walk, 1):           # the turn, on the box's top left corner
-        (x0, _), (_, y1) = to_data.transform(patch[n].get_window_extent())
-        ax.text(x0 - 0.12, y1 + 0.12, str(k), ha="center", va="center", fontsize=12, fontweight="bold", color="white", zorder=4,
-                bbox=dict(boxstyle="circle,pad=0.3", fc=blue, ec=blue))
-    fig.colorbar(shade, ax=ax, label="similarity to the instruction", shrink=0.6, pad=0.01)
-    ax.set_title(f"One random conversation (turns 1 to {turns}, blue) and, dashed, a related query for each turn",
+        boxes[n] = ax.text(x, y, textwrap.fill(text[n], 28), ha="center", va="center", fontsize=9, zorder=3,
+                           bbox=dict(boxstyle="round,pad=0.5", fc="#f3f6fb" if on_walk else "white",
+                                     ec=blue if on_walk else grey, lw=1.5 if on_walk else 0.9))
+    ax.set_xlim(0, 14)
+    ax.set_ylim(0, 8.5)
+    gap = 1.4                                   # space between boxes, in data units
+    for _ in range(6):                          # boxes have a size in points: measure, space them, fit the axes, again
+        fig.canvas.draw()
+        to_data = ax.transData.inverted()
+        half = {}
+        for n, box in boxes.items():
+            (x0, y0), (x1, y1) = to_data.transform(box.get_bbox_patch().get_window_extent())
+            half[n] = ((x1 - x0) / 2, (y1 - y0) / 2)
+        for _ in range(500):                    # push boxes closer than `gap` apart, along the axis that overlaps least
+            moved = False
+            for a, b in itertools.combinations(pos, 2):
+                (xa, ya), (xb, yb) = pos[a], pos[b]
+                ox = half[a][0] + half[b][0] + gap - abs(xa - xb)
+                oy = half[a][1] + half[b][1] + gap - abs(ya - yb)
+                if ox > 0 and oy > 0:
+                    moved = True
+                    if ox < oy:
+                        d = (ox / 2 + 0.01) * (1 if xa >= xb else -1)
+                        pos[a], pos[b] = (xa + d, ya), (xb - d, yb)
+                    else:
+                        d = (oy / 2 + 0.01) * (1 if ya >= yb else -1)
+                        pos[a], pos[b] = (xa, ya + d), (xb, yb - d)
+            if not moved:
+                break
+        for n, box in boxes.items():
+            box.set_position(pos[n])
+        limits = ((min(x - half[n][0] for n, (x, _) in pos.items()) - 0.5, max(x + half[n][0] for n, (x, _) in pos.items()) + 0.5),
+                  (min(y - half[n][1] for n, (_, y) in pos.items()) - 0.5, max(y + half[n][1] for n, (_, y) in pos.items()) + 0.7))
+        settled = abs(limits[0][1] - limits[0][0] - (ax.get_xlim()[1] - ax.get_xlim()[0])) < 0.05 and \
+            abs(limits[1][1] - limits[1][0] - (ax.get_ylim()[1] - ax.get_ylim()[0])) < 0.05
+        ax.set_xlim(*limits[0])
+        ax.set_ylim(*limits[1])
+        if settled:
+            break
+
+    def line(a, b, **style):                    # from the edge of a's box to the edge of b's
+        ax.annotate("", xy=_edge_point(pos[b], half[b], pos[a]), xytext=_edge_point(pos[a], half[a], pos[b]),
+                    zorder=2, arrowprops=dict(shrinkA=3, shrinkB=3, **style))
+
+    for m, n in anchor.items():
+        line(m, n, arrowstyle="-", color=grey, lw=1, linestyle="--")
+    for a, b in zip(walk, walk[1:]):
+        line(a, b, arrowstyle="-|>,head_length=0.6,head_width=0.3", color=blue, lw=1.6, mutation_scale=16)
+    for k, n in enumerate(walk, 1):             # the turn, on the box's top left corner
+        x, y = pos[n]
+        ax.text(x - half[n][0] - 0.22, y + half[n][1] + 0.22, str(k), ha="center", va="center", fontsize=9, fontweight="bold",
+                color="white", zorder=4, bbox=dict(boxstyle="circle,pad=0.3", fc=blue, ec=blue))
+    ax.set_title(f"One random conversation (turns 1 to {turns}, arrows) and, dashed, a query related to each turn",
                  fontsize=12, loc="left")
     plt.show()
 
@@ -140,15 +178,24 @@ def adaptive_spec(next_query, spec_file=ADAPTIVE_SPEC):
     return "\n".join(lines[:begin + 1] + block + lines[end:])
 
 
-def run(spec, externals, *, data_dir=None, trials=None, trace=0, seed=0):
+def run(spec, externals, *, data_dir=None, trials=None, trace=0, seed=0, live=False, keys=None):
     """Run the Lumos program `spec` (a string), print what it certifies and return the results.
 
     data_dir is where getGraph finds its files; trials overrides n; trace=k prints every
-    external call of the first k runs.
+    external call of the first k runs. A recorded world (demo/targets.py) is replayed from its recording, on the
+    graph it was recorded on; live=True runs it for real instead, with the caller's keys.
     """
     if BLANK in spec:
         print(f"Fill in the {BLANK} blanks first (the solution is below the exercise).")
         return None
+    from demo.targets import is_recorded, replay
+    if is_recorded(externals):
+        return replay(spec, externals, data_dir=data_dir, trials=trials, trace=trace, seed=seed, live=live, keys=keys)
+    return run_plain(spec, externals, data_dir=data_dir, trials=trials, trace=trace, seed=seed)
+
+
+def run_plain(spec, externals, *, data_dir=None, trials=None, trace=0, seed=0):
+    """Run `spec` on `externals` with the interpreter, print what it certifies and return the results."""
     try:
         results = execute(source=spec, externals=externals, data_dir=data_dir, trials=trials, trace=trace,
                           seed=seed)

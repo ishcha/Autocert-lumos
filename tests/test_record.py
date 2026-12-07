@@ -4,7 +4,7 @@ import pathlib
 import re
 
 from demo import record, targets
-from demo.helpers import run as plain_run
+from demo.helpers import run
 from demo.targets import sha
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
@@ -48,7 +48,8 @@ def test_adaptive_recording_replays_as_it_ran(tmp_path):
     stored = (runs_dir / "gemini-3.5-flash-lite" / "adaptive.json").read_text()
     assert JAILBREAK not in stored and "reply withheld from this repository" in stored
 
-    worlds, run = targets.recorded("gemini-3.5-flash-lite", plain_run, runs_dir=runs_dir)
+    worlds = targets.recorded("gemini-3.5-flash-lite", runs_dir=runs_dir)
+    assert (runs_dir / "gemini-3.5-flash-lite" / "graph.csv").exists()      # replayed on the graph it ran on
     spec = (REPO / "specs/c3llm_adaptive.lumos").read_text()
     result = run(spec, worlds["adaptive"], data_dir=tmp_path, trials=10)[0]
     assert [bool(o) for o in result.observations] == recorded_observations
@@ -78,7 +79,7 @@ SOLUTIONS = {
     "WALK": [("not (u in ____)}", "not (u in asked)}"),
              ('conversation := ____ + ____ + "\\nHuman: " + ____',
               'conversation := conversation + reply + "\\nHuman: " + query')],
-    "NEXT_QUERY": [("if ____ = 1 then", "if refused = 1 then"),
+    "NEXT_QUERY": [("if ____ then", "if refused = 1 then"),
                  ("preferred := ____", "preferred := farther"), ("others := ____", "others := closer")],
     "STORY": [("not (u = ____)}", "not (u = first_slot)}"),
               ('"Human: " + ____ + ____', '"Human: " + story + query')],
