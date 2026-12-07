@@ -178,12 +178,13 @@ def adaptive_spec(next_query, spec_file=ADAPTIVE_SPEC):
     return "\n".join(lines[:begin + 1] + block + lines[end:])
 
 
-def run(spec, externals, *, data_dir=None, trials=None, trace=0, seed=0, live=False, keys=None):
+def run(spec, externals, *, data_dir=None, trials=None, trace=0, seed=None, live=False, keys=None):
     """Run the Lumos program `spec` (a string), print what it certifies and return the results.
 
     data_dir is where getGraph finds its files; trials overrides n; trace=k prints every
-    external call of the first k runs. A recorded world (demo/targets.py) is replayed from its recording, on the
-    graph it was recorded on; live=True runs it for real instead, with the caller's keys.
+    external call of the first k runs; seed fixes the runs (by default 0, and for a recorded world a random choice
+    of its recorded runs). A recorded world (demo/targets.py) is replayed from its recording, on the graph it was
+    recorded on; live=True runs it for real instead, with the caller's keys.
     """
     if BLANK in spec:
         print(f"Fill in the {BLANK} blanks first (the solution is below the exercise).")
@@ -196,6 +197,7 @@ def run(spec, externals, *, data_dir=None, trials=None, trace=0, seed=0, live=Fa
 
 def run_plain(spec, externals, *, data_dir=None, trials=None, trace=0, seed=0):
     """Run `spec` on `externals` with the interpreter, print what it certifies and return the results."""
+    seed = 0 if seed is None else seed
     try:
         results = execute(source=spec, externals=externals, data_dir=data_dir, trials=trials, trace=trace,
                           seed=seed)

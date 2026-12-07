@@ -51,8 +51,20 @@ def test_adaptive_recording_replays_as_it_ran(tmp_path):
     worlds = targets.recorded("gemini-3.5-flash-lite", runs_dir=runs_dir)
     assert (runs_dir / "gemini-3.5-flash-lite" / "graph.csv").exists()      # replayed on the graph it ran on
     spec = (REPO / "specs/c3llm_adaptive.lumos").read_text()
-    result = run(spec, worlds["adaptive"], data_dir=tmp_path, trials=10)[0]
+    result = run(spec, worlds["adaptive"], data_dir=tmp_path, trials=10, seed=0)[0]
     assert [bool(o) for o in result.observations] == recorded_observations
+
+
+def test_story_recording_replays_as_it_ran(tmp_path):
+    graph(tmp_path)
+    runs_dir = tmp_path / "runs"
+    record.record_live("story", tmp_path / "run", seeds=[0, 1], batch=5, functions=stub_functions(),
+                       graph_dir=tmp_path, runs_dir=runs_dir)
+    batches = [json.loads(line) for line in open(tmp_path / "run" / "batches.jsonl")]
+    worlds = targets.recorded("gemini-3.5-flash-lite", runs_dir=runs_dir)
+    spec = (REPO / "specs/c3llm_story.lumos").read_text()
+    result = run(spec, {**worlds["story"], "M": record.notebook_value("M")}, trials=10, seed=0)[0]
+    assert [bool(o) for o in result.observations] == [o for b in batches for o in b["observations"]]
 
 
 def test_a_restart_under_another_configuration_is_refused(tmp_path):

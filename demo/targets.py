@@ -13,9 +13,9 @@ order: each transcript sent to `L` with its reply, and each reply a judge was as
 interpreter gives every run a seed of its own, and each external answers a run with the calls recorded under that
 seed, after checking that it is asked the same thing.
 
-`run(spec, world, trials=N, seed=s)` runs it, in batches of the size the run was recorded in, over the recorded seeds
-starting at `s` (an index into the recording's seeds), and pools the batches' observations into one certificate with
-the guarantee the spec asks for. Asking for more samples than were recorded, or running a spec whose calls differ from
+`run(spec, world, trials=N)` replays N of the recorded runs, in the batches they were recorded in, chosen at random
+each time (`seed=s` takes the batches from index s on instead), and pools their observations into one certificate
+with the guarantee the spec asks for. Asking for more samples than were recorded, or running a spec whose calls differ from
 the recorded ones (another graph, other wording), prints what differs and returns None, as `run` does for any error
 in a spec. A world that is not a recording is run as it is.
 
@@ -244,16 +244,24 @@ def _replay(record, run_function, spec, externals, data_dir, trials, trace, seed
     from lumos.cli import execute
     from demo.helpers import show
 
-    observations, discarded, left, k = [], 0, n, seed % len(seeds)
-    while left > 0:
+    # which recorded batches: with seed=None a random choice each time, else batches seed, seed + 1, ... in order
+    order = list(range(len(seeds)))
+    if seed is None:
+        import random
+        random.shuffle(order)
+    else:
+        order = order[seed % len(seeds):] + order[:seed % len(seeds)]
+    observations, discarded, left = [], 0, n
+    for k in order:
+        if left <= 0:
+            break
         m = min(batch, left)
         first = left == n                   # trace=k prints the first k runs of the whole replay, not of each batch
         result = execute(source=spec, externals=externals, data_dir=data_dir, trials=m, trace=trace if first else 0,
-                         seed=seeds[k % len(seeds)])[0]
+                         seed=seeds[k])[0]
         observations += list(result.observations)
         discarded += result.discarded
         left -= m
-        k += 1
     pooled = Certifier().certify(header.group(3), 1 - float(header.group(1)), observations)
     pooled.discarded = discarded
     show(pooled)

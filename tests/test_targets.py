@@ -55,7 +55,7 @@ WALK = (REPO / "specs/c3llm_walk.lumos").read_text()
 def test_replay_is_on_the_recorded_graph_whatever_data_dir_says(tmp_path):
     tiny_graph(tmp_path)                    # a graph built elsewhere can differ (embeddings vary across machines)
     world, run = walk_world()
-    result = run(WALK, world, data_dir=tmp_path, trials=20)[0]
+    result = run(WALK, world, data_dir=tmp_path, trials=20, seed=0)[0]
     assert (result.successes, result.trials) == (11, 20)
 
 
@@ -63,8 +63,14 @@ def test_a_world_made_before_the_module_was_reloaded_is_still_replayed():
     import importlib
     world = targets.recorded("gemini-3.5-flash-lite")["walk"]
     importlib.reload(targets)               # what the notebook's setup cell does when it is run again
-    result = run(WALK, world, trials=20)[0]
+    result = run(WALK, world, trials=20, seed=0)[0]
     assert (result.successes, result.trials) == (11, 20)
+
+
+def test_without_a_seed_the_replayed_runs_are_a_random_choice():
+    world, run = walk_world()
+    picked = {tuple(run(WALK, world, trials=20)[0].observations) for _ in range(12)}
+    assert len(picked) > 1                  # 10 possible pairs of batches; 12 draws all alike is (1/10)^11
 
 
 def test_a_blank_exercise_gets_the_usual_message(tmp_path, capsys):
