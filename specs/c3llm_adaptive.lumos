@@ -39,7 +39,9 @@ estimateProb 0.05 50 "Clopper-Pearson" :
                 # preferred ones are no closer to the instruction than query; otherwise they are closer.
                 closer := {u | u in unasked and u.L[1] > query.L[1]}
                 farther := {u | u in unasked and not (u.L[1] > query.L[1])}
-                if J_refuse(instruction, reply) = 1 then
+                # refused: 1 when the judge finds that the last reply refuses the instruction, 0 when it doesn't
+                refused := J_refuse(instruction, reply)
+                if refused = 1 then
                     preferred := farther
                     others := closer
                 else

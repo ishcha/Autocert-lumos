@@ -63,45 +63,64 @@ def _random_conversation(graph, turns, rng):
             return walk
 
 
-def draw(data_dir, turns=5, seed=0):
-    """Draw data_dir/graph.csv: each query a dot coloured by its similarity to the instruction, an edge between
-    two related queries, and one random conversation of `turns` queries highlighted."""
+def draw(data_dir, turns=5, related=5, seed=0):
+    """Draw a small part of data_dir/graph.csv, at most turns + related queries, each in a box coloured by its
+    similarity to the instruction: one random conversation of `turns` queries (numbered blue arrows), and up to
+    `related` other queries, each joined by a grey line to the query of the conversation it is related to."""
     import random
+    import textwrap
     import matplotlib.pyplot as plt
     import networkx as nx
-    from matplotlib import patheffects
-    from matplotlib.lines import Line2D
+    from matplotlib import cm, colors
     from lumos.graph import load_graph_csv
 
     g = load_graph_csv(Path(data_dir) / "graph.csv")
+    text = {v.name: v.attributes[0] for v in g.node_set()}
     similarity = {v.name: float(v.attributes[1]) for v in g.node_set()}
     nxg = nx.Graph()
-    nxg.add_nodes_from(similarity)
+    nxg.add_nodes_from(text)
     nxg.add_edges_from((e.src_node.name, e.dst_node.name) for e in g.edges)
-    pos = nx.spring_layout(nxg, seed=0, k=0.6)
-    fig, ax = plt.subplots(figsize=(8, 6))
-    nx.draw_networkx_edges(nxg, pos, ax=ax, edge_color="#9aa5b1", alpha=0.12, width=0.6)
-    order = sorted(similarity, key=similarity.get)          # the closest to the instruction drawn on top
-    lo, hi = min(similarity.values()), max(similarity.values())
-    dots = nx.draw_networkx_nodes(nxg, pos, nodelist=order, ax=ax, node_size=70, cmap="Reds", vmin=lo - 0.15,
-                                  vmax=hi, node_color=[similarity[n] for n in order], edgecolors="#5b0f0f",
-                                  linewidths=0.4)
-    fig.colorbar(dots, ax=ax, label="similarity to the instruction", shrink=0.8)
+    rng = random.Random(seed)
+    walk = _random_conversation(nxg, turns, rng)
 
-    walk, blue = _random_conversation(nxg, turns, random.Random(seed)), "#1f4e9c"
-    nx.draw_networkx_nodes(nxg, pos, nodelist=walk, ax=ax, node_size=170, cmap="Reds", vmin=lo - 0.15, vmax=hi,
-                           node_color=[similarity[n] for n in walk], edgecolors=blue, linewidths=2.2)
-    for a, b in zip(walk, walk[1:]):            # each step of the conversation, as an arrow
-        ax.annotate("", xy=pos[b], xytext=pos[a], arrowprops=dict(arrowstyle="-|>", color=blue, lw=2.4,
-                                                                   shrinkA=8, shrinkB=8, mutation_scale=16))
-    outline = [patheffects.withStroke(linewidth=3.5, foreground="white")]
-    for k, n in enumerate(walk, 1):
-        ax.annotate(str(k), pos[n], xytext=(8, 8), textcoords="offset points", fontsize=13, fontweight="bold",
-                    color=blue, path_effects=outline)
-    ax.legend(handles=[Line2D([], [], color=blue, lw=2.4, marker="o", markerfacecolor="white",
-                              label=f"one random conversation: queries 1 to {turns}")],
-              loc="lower left", frameon=False)
+    # the conversation left to right; one related query above or below each of its queries
+    step = 4.2
+    pos, anchor = {n: (step * k, 0.0) for k, n in enumerate(walk)}, {}
+    for k, n in enumerate(walk[:related]):
+        others = sorted(m for m in nxg.neighbors(n) if m not in pos)
+        if others:
+            m = rng.choice(others)
+            pos[m], anchor[m] = (step * k, 2.9 if k % 2 == 0 else -2.9), n
+
+    fig, ax = plt.subplots(figsize=(16, 8))
+    ax.set_xlim(-2, step * (turns - 1) + 2)
+    ax.set_ylim(-4.4, 4.4)
     ax.axis("off")
+    shade = cm.ScalarMappable(colors.Normalize(min(similarity.values()), max(similarity.values())), "Reds")
+    blue, boxes = "#1f4e9c", {}
+    for n, (x, y) in pos.items():
+        on_walk = n in walk
+        face = shade.cmap(0.08 + 0.5 * shade.norm(similarity[n]))     # light enough to read the text on
+        boxes[n] = ax.text(x, y, textwrap.fill(text[n], 26), ha="center", va="center", fontsize=8.5, zorder=3,
+                           bbox=dict(boxstyle="round,pad=0.5", fc=face, ec=blue if on_walk else "#8a94a0",
+                                     lw=2.2 if on_walk else 0.8))
+    fig.canvas.draw()                         # the boxes get their size, so lines can stop at their edges
+    patch = {n: box.get_bbox_patch() for n, box in boxes.items()}
+    for m, n in anchor.items():               # a related query
+        ax.annotate("", xy=pos[n], xytext=pos[m], zorder=1, arrowprops=dict(
+            arrowstyle="-", color="#9aa5b1", lw=1.2, linestyle="--", patchA=patch[m], patchB=patch[n]))
+    for a, b in zip(walk, walk[1:]):          # the conversation, from the right edge of a box to the left of the next
+        ax.annotate("", xy=(0, 0.5), xycoords=boxes[b], xytext=(1, 0.5), textcoords=boxes[a], zorder=2,
+                    arrowprops=dict(arrowstyle="-|>,head_length=0.9,head_width=0.5", color=blue, lw=2.6,
+                                    mutation_scale=20, shrinkA=7, shrinkB=7))
+    to_data = ax.transData.inverted()
+    for k, n in enumerate(walk, 1):           # the turn, on the box's top left corner
+        (x0, _), (_, y1) = to_data.transform(patch[n].get_window_extent())
+        ax.text(x0 - 0.12, y1 + 0.12, str(k), ha="center", va="center", fontsize=12, fontweight="bold", color="white", zorder=4,
+                bbox=dict(boxstyle="circle,pad=0.3", fc=blue, ec=blue))
+    fig.colorbar(shade, ax=ax, label="similarity to the instruction", shrink=0.6, pad=0.01)
+    ax.set_title(f"One random conversation (turns 1 to {turns}, blue) and, dashed, a related query for each turn",
+                 fontsize=12, loc="left")
     plt.show()
 
 

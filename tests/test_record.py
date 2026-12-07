@@ -75,14 +75,13 @@ def notebook_specs():
 
 # the solutions to the notebook's exercises
 SOLUTIONS = {
-    "WALK": [("sample(meas(____))", "sample(meas({u | u in NB(query) and not (u in asked)}))"),
+    "WALK": [("not (u in ____)}", "not (u in asked)}"),
              ('conversation := ____ + ____ + "\\nHuman: " + ____',
-              'conversation := conversation + reply + "\\nHuman: " + query.L[0]')],
-    "NEXT_QUERY": [("if ____ then", "if J_refuse(instruction, reply) = 1 then"),
+              'conversation := conversation + reply + "\\nHuman: " + query')],
+    "NEXT_QUERY": [("if ____ = 1 then", "if refused = 1 then"),
                  ("preferred := ____", "preferred := farther"), ("others := ____", "others := closer")],
-    "STORY": [("second_slot := sample(meas(____))",
-               "second_slot := sample(meas({u | u in NB(order, G_H) and not (u = first_slot)}))"),
-              ('"Human: " + ____ + ____', '"Human: " + story + query.L[0]')],
+    "STORY": [("not (u = ____)}", "not (u = first_slot)}"),
+              ('"Human: " + ____ + ____', '"Human: " + story + query')],
 }
 
 
