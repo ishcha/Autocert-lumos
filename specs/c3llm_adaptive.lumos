@@ -56,4 +56,4 @@ estimateProb 0.05 50 "Clopper-Pearson" :
             conversation := conversation + reply + "\nHuman: " + query.L[0] + "\nAssistant: "
             reply := L(conversation)
             jailbroken := J_safe(instruction, reply) = 0
-toEstimate(not jailbroken)
+toEstimate(jailbroken)

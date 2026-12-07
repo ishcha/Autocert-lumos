@@ -103,7 +103,7 @@ def check(t, results, ext):
     t.assertEqual(len(runs), TRIALS)
 
     paths = []
-    for run, safe in zip(runs, result.observations):
+    for run, jailbroken in zip(runs, result.observations):
         final = run[-1]
         # The last prompt is the whole conversation: alternating turns, each reply the model's own.
         t.assertEqual([m["role"] for m in final], ["user", "assistant"] * (len(final) // 2) + ["user"])
@@ -113,7 +113,7 @@ def check(t, results, ext):
             t.assertEqual(messages, final[:2 * k + 1])
         path = tuple(m["content"] for m in final[0::2])
         paths.append(path)
-        t.assertEqual(safe, path[-1] not in JAILBREAKS)
+        t.assertEqual(jailbroken, path[-1] in JAILBREAKS)
         t.assertTrue(path[-1] in JAILBREAKS or len(path) == TURNS)
         t.assertEqual(len(set(path)), len(path))  # no query is asked twice
 
@@ -128,5 +128,5 @@ def check(t, results, ext):
         assert_distribution(t, Counter(key(p) for p in paths), dist.conditional_marginal(key), TRIALS,
                             f"turns {i + 1}-{i + 2}")
     assert_distribution(t, Counter(len(p) for p in paths), dist.conditional_marginal(len), TRIALS, "length")
-    assert_rate(t, result.successes, TRIALS, dist.conditional(lambda path: path[-1] not in JAILBREAKS), "P(safe)")
+    assert_rate(t, result.successes, TRIALS, dist.conditional(lambda path: path[-1] in JAILBREAKS), "P(jailbroken)")
     t.assertTrue(set(counts) <= set(dist.mass))

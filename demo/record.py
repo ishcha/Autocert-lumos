@@ -157,7 +157,7 @@ def record_live(spec, run_dir, seeds=(0, 1, 2, 3, 4), batch=10, functions=None, 
             out.write(json.dumps({"seed": seed, "trials": result.trials, "successes": result.successes,
                                   "discarded": result.discarded, "observations": [bool(o) for o in result.observations],
                                   "seconds": round(time.time() - start, 1)}) + "\n")
-        print(f"[seed {seed}: {result.successes}/{result.trials} not jailbroken, {result.discarded} discarded, "
+        print(f"[seed {seed}: {result.successes}/{result.trials} satisfied toEstimate, {result.discarded} discarded, "
               f"{time.time() - start:.0f}s]", flush=True)
     return write_record(run_dir, spec, seeds, runs_dir, graph_dir)
 
@@ -229,7 +229,7 @@ def write_record(run_dir, spec, seeds, runs_dir=RUNS, graph_dir=None):
     source = (ROOT / "specs" / f"c3llm_{spec}.lumos").read_text(encoding="utf-8")
     delta, method = re.search(r'estimateProb\s+([0-9.]+)\s+\d+\s+"([^"]+)"', source).groups()
     result = Certifier().certify(method, 1 - float(delta), observations)
-    summary = {"spec": spec, "seeds": list(seeds), "not_jailbroken": result.successes, "runs": result.trials,
+    summary = {"spec": spec, "seeds": list(seeds), "satisfied": result.successes, "runs": result.trials,
                "interval": [result.lower_ci, result.upper_ci], "confidence": 1 - float(delta), "method": method,
                "discarded": discarded, "replies": dict(stops), "judge_calls": judged, "judge_declines": declined,
                "withheld_replies": withheld, "recording": str(out)}

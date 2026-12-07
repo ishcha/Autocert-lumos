@@ -80,7 +80,7 @@ def check(t, results, ext):
     defined, everything = laws()
     t.assertEqual(result.trials, TRIALS)
     assert_discards(t, result, defined.defined)
-    assert_rate(t, result.successes, TRIALS, defined.conditional(lambda path: path[-1] not in JAILBREAKS), "P(safe)")
+    assert_rate(t, result.successes, TRIALS, defined.conditional(lambda path: path[-1] in JAILBREAKS), "P(jailbroken)")
 
     # Split the model calls into runs, defined or not: each run starts with a one-turn transcript.
     runs, current = [], []

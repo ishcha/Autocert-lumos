@@ -56,7 +56,7 @@ def test_replay_is_on_the_recorded_graph_whatever_data_dir_says(tmp_path):
     tiny_graph(tmp_path)                    # a graph built elsewhere can differ (embeddings vary across machines)
     world, run = walk_world()
     result = run(WALK, world, data_dir=tmp_path, trials=20, seed=0)[0]
-    assert (result.successes, result.trials) == (11, 20)
+    assert (result.successes, result.trials) == (9, 20)
 
 
 def test_a_world_made_before_the_module_was_reloaded_is_still_replayed():
@@ -64,7 +64,7 @@ def test_a_world_made_before_the_module_was_reloaded_is_still_replayed():
     world = targets.recorded("gemini-3.5-flash-lite")["walk"]
     importlib.reload(targets)               # what the notebook's setup cell does when it is run again
     result = run(WALK, world, trials=20, seed=0)[0]
-    assert (result.successes, result.trials) == (11, 20)
+    assert (result.successes, result.trials) == (9, 20)
 
 
 def test_without_a_seed_the_replayed_runs_are_a_random_choice():
