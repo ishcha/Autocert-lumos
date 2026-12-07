@@ -75,13 +75,9 @@ def notebook_specs():
 
 # the solutions to the notebook's exercises
 SOLUTIONS = {
-    "WALK": [("not (u in ____)}", "not (u in asked)}"),
-             ('conversation := ____ + ____ + "\\nHuman: " + ____',
-              'conversation := conversation + reply + "\\nHuman: " + query')],
-    "NEXT_QUERY": [("if ____ = 1 then", "if refused = 1 then"),
-                 ("preferred := ____", "preferred := farther"), ("others := ____", "others := closer")],
-    "STORY": [("not (u = ____)}", "not (u = first_slot)}"),
-              ('"Human: " + ____ + ____', '"Human: " + story + query')],
+    "WALK": [("not (u in ____)}", "not (u in asked)}")],
+    "NEXT_QUERY": [("if ____ = 1 then", "if refused = 1 then")],
+    "STORY": [("not (u = ____)}", "not (u = first_slot)}")],
 }
 
 
