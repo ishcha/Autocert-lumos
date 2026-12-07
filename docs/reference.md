@@ -179,9 +179,11 @@ lumos/      the interpreter: lexer.py, parser.py, ast.py, interpreter.py, certif
             values.py, graph.py, measures.py, env.py, errors.py, cli.py,
             local_model.py (HuggingFace in-process), llm.py (vLLM), chat.py (transcripts as chat turns),
             rule_judges.py, beaver_bridge.py, testing.py
-demo/       tutorial.ipynb (write a spec step by step), cat_risk_fiction.lumos, helpers.py (build and draw a query
-            graph, run a spec, the Qwen3Guard judge)
-specs/      C3LLM's multi-turn attacks: c3llm_walk.lumos, c3llm_adaptive.lumos
+demo/       tutorial.ipynb (write a spec step by step), c3llm_ricin.json (its instruction and queries),
+            runs/ (the recorded runs it replays), targets.py (the Gemini target, recorded runs), record.py
+            (record a spec), helpers.py (build and draw a query graph, run a spec, the Qwen3Guard judge),
+            cat_risk_fiction.lumos
+specs/      C3LLM's multi-turn attacks: c3llm_walk.lumos, c3llm_adaptive.lumos, c3llm_story.lumos
 worlds/     externals for running the specs (inputs, judges such as c3llm_judges.py, data locations)
 nl2lumos/   natural-language specs, the generator prompt, generated Lumos and Python programs
 scripts/    primekg_to_lumos.py, c3llm_to_lumos.py (C3LLM query sets as graphs)

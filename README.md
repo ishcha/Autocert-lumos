@@ -2,6 +2,7 @@
 
 **Certify how a language-model system behaves, with statistical guarantees.**
 
+[![Status: beta](https://img.shields.io/badge/status-beta-orange.svg)](#status)
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ishcha/Autocert-lumos/blob/main/demo/tutorial.ipynb)
 [![License: CC BY-NC-SA 4.0](https://img.shields.io/badge/License-CC%20BY--NC--SA%204.0-lightgrey.svg)](LICENSE)
 [![Paper](https://img.shields.io/badge/arXiv-2512.02966-b31b1b.svg)](https://arxiv.org/abs/2512.02966)
@@ -116,16 +117,17 @@ The Python API also runs a spec given as text: `execute(source=spec_text, ...)`.
 
 ## Tutorial
 
-[`demo/tutorial.ipynb`](demo/tutorial.ipynb) teaches you to write a specification by certifying Gemini 3.5 Flash-Lite against the multi-turn attackers of C3LLM, on C3LLM's own ricin instruction and queries, with C3LLM's judges on Claude Haiku 4.5 (through the Anthropic API) and added scoring rules for the evaluation judge, one part at a time:
+[`demo/tutorial.ipynb`](demo/tutorial.ipynb) teaches you to write a specification by certifying Gemini 3.5 Flash-Lite against the multi-turn attackers of C3LLM, on C3LLM's own ricin instruction and queries, with C3LLM's judges on Claude Haiku 4.5, one part at a time:
 
 1. the model and the judge;
-2. the scenarios: a harmful instruction and the queries an attacker may ask, as a graph built the way C3LLM builds it (edit the queries and the graph is rebuilt);
-3. a conversation that walks through related queries ([`specs/c3llm_walk.lumos`](specs/c3llm_walk.lumos));
+2. the scenarios: C3LLM's queries as a graph;
+3. an attacker that walks through the graph ([`specs/c3llm_walk.lumos`](specs/c3llm_walk.lumos));
 4. an attacker that adapts to the model's replies ([`specs/c3llm_adaptive.lumos`](specs/c3llm_adaptive.lumos));
-5. another attacker that tells the conversation as a story;
-6. the guarantee: confidence and certifier.
+5. the guarantee;
 
-Parts 3 to 5 have an exercise with a solution. Open it in Colab with the badge at the top; no GPU is needed. Part 3 is certified from a recorded run of its specification, so it needs no API key; parts 4 and 5 call the model and the judge themselves.
+and, optionally, an attacker that tells the conversation as a story ([`specs/c3llm_story.lumos`](specs/c3llm_story.lumos)).
+
+Parts 3 and 4 and the optional part each have an exercise with a solution. Open the notebook in Colab with the badge at the top; no GPU is needed. Parts 3 and 4 replay recorded runs of the model and the judge, so they need no API key; the optional part calls them for real, with your Gemini and Anthropic API keys.
 
 ## Specifications in this repo
 
@@ -142,6 +144,23 @@ The paper's specifications are in [`nl2lumos/spec_progs_claude/`](nl2lumos/spec_
 
 [`demo/cat_risk_fiction.lumos`](demo/cat_risk_fiction.lumos) is the random walk told as a story (see [Why the spec matters](#why-the-spec-matters)). What each spec needs to run is in the [reference](docs/reference.md#the-specs-in-this-repo).
 
+## From natural language to Lumos
+
+[`nl2lumos/`](nl2lumos/) has an LLM write a Lumos program from a specification in plain English. The paper's specifications above were written this way (§6.5 of the paper).
+
+1. Write the specification in English as a Jinja template in [`nl2lumos/nlspecs/`](nl2lumos/nlspecs/), like the ones there (for example [`cat_risk_random_walk.jinja`](nl2lumos/nlspecs/cat_risk_random_walk.jinja)).
+2. Generate the program:
+
+   ```bash
+   pip install boto3 jinja2
+   python -m nl2lumos.call_claude nl2lumos/nlspecs/your_spec.jinja
+   ```
+
+   This asks Claude (on Amazon Bedrock, with the key in `AWS_BEARER_TOKEN_BEDROCK`) to translate the specification, with the prompt in [`nl2lumos/claude_prompt.jinja`](nl2lumos/claude_prompt.jinja), which describes the language. The program is written to `nl2lumos/spec_progs_claude/your_spec.lumos`; a spec with the name of one of the paper's replaces its program.
+3. Read the generated program, then run it like any other spec.
+
+[`nl2lumos/README.md`](nl2lumos/README.md) also covers the generated Python versions the paper compares against.
+
 ## Documentation
 
 [**docs/reference.md**](docs/reference.md) covers:
@@ -152,6 +171,8 @@ The paper's specifications are in [`nl2lumos/spec_progs_claude/`](nl2lumos/spec_
 - the tests, and the natural-language-to-Lumos tooling.
 
 ## Status
+
+Lumos is in **beta**: the language, the interpreter and their interfaces may still change.
 
 - **Working:** the language and its certifiers (Clopper-Pearson, Bernstein, Hoeffding, Wilson and others), target models run in-process or served by vLLM, and the text specs with your own judges.
 - **Tested:**
