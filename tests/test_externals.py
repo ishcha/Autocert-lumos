@@ -176,6 +176,38 @@ class LocalModelTests(unittest.TestCase):
         self.assertEqual(len(replies), 6)  # three turns per run
         self.assertTrue(all(isinstance(r, str) and r for r in replies))
 
+    def test_sampling_uses_only_the_given_settings(self):
+        """No top-k or repetition penalty from the model's generation_config.json (top_k=20, 1.1)."""
+        from unittest import mock
+        import transformers.generation.utils as generation
+        from lumos.local_model import LocalModel
+
+        found = {}
+
+        def spy(original):
+            def wrapper(model, *args, **kwargs):
+                result = original(model, *args, **kwargs)
+                found.update({type(p).__name__: getattr(p, "top_k", None) for p in result})
+                return result
+            return wrapper
+
+        # transformers < 4.45 builds the top-k and top-p warpers in _get_logits_warper.
+        names = [n for n in ("_get_logits_processor", "_get_logits_warper") if hasattr(generation.GenerationMixin, n)]
+        patches = [mock.patch.object(generation.GenerationMixin, n, spy(getattr(generation.GenerationMixin, n)))
+                   for n in names]
+        cases = [({}, {"TopPLogitsWarper": None}),
+                 ({"top_k": 5}, {"TopKLogitsWarper": 5, "TopPLogitsWarper": None}),
+                 ({"temperature": 0.0}, {})]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        for kwargs, expected in cases:
+            found.clear()
+            LocalModel("Qwen/Qwen2.5-0.5B-Instruct", max_new_tokens=1, device="cpu", **kwargs)("Hello")
+            with self.subTest(**kwargs):
+                found.pop("TemperatureLogitsWarper", None)
+                self.assertEqual(found, expected)
+
     def test_hf_model_option(self):
         (result,) = execute(WALK, trials=1, hf_model="Qwen/Qwen2.5-0.5B-Instruct", device="cpu", gen_length=4,
                             externals={"J_safe": lambda r: 1})
