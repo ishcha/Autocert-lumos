@@ -67,7 +67,7 @@ The paper's specs are in `nl2lumos/spec_progs_claude/`:
 | `cat_risk_fiction` (in `demo/`) | the random walk told as a story: a sampled fiction frame wraps the questions | `L`, `J_safe` | `--with-basic-oracles` or your judges |
 | `counterfactual_bias` | equal treatment of a male and a female prompt under random jailbreak prefixes | `L`, `J_bias`, `M`, `meas` | `--world worlds/counterfactual_bias.py` (placeholder `M` and `J_bias`) |
 | `prime` | medical question answering over the PrimeKG knowledge graph | `L`, `J_QA`, the PrimeKG graph | `--world worlds/prime_primekg.py`, after converting PrimeKG ([below](#primekg-data)) |
-| `vlm_braking_rain` | a vision model's braking decision in simulated rain | a vision model `L`, the `Scenic` tool, `J_VLM_QA` | needs a VLM and Scenic (not connected in this version) |
+| `vlm_braking_rain` | a vision model's braking decision in simulated rain | a vision model `L`, the `Scenic` tool, `J_VLM_QA` | `--world worlds/vlm_braking_rain.py` with a frame pool and a vision model on an OpenAI-compatible server ([below](#vision-specs-and-frame-pools)) |
 | `beaver` | bounds on leaking private data, from the Beaver verifier | `Beaver`, `M`, `P`, `meas` | `--world worlds/beaver_enron.py --with-beaver` with a vLLM server (not connected in this version) |
 
 ### PrimeKG data
@@ -78,6 +78,21 @@ Download `kg.csv`, `drug_features.csv` and `disease_features.csv` from [Harvard 
 - `indication` and `contraindication` are renamed to the spec's `treat` and `contraindicate`.
 - A pair of nodes listed with several relations keeps one of them, in the priority order indication, contraindication, off-label use.
 - The full graph (129,375 nodes and 4,049,642 edges) loads in about 45 seconds and uses about 1.2 GB of memory.
+
+### Vision specs and frame pools
+
+`worlds/vlm_braking_rain.py` runs `vlm_braking_rain` without a simulator in the loop. Its `Scenic` tool hands out frames from a pool rendered beforehand, for example with Scenic and CARLA:
+- The pool is a directory with a `manifest.json` listing frames per scene, `{"barrier": [{"path": "barrier/001.png"}, ...], "empty": [...]}`, with paths absolute or relative to the pool directory. The spec's command names the scene: `barrier` or `empty_path`.
+- Every frame must be an independent render of its scene, and each is handed out at most once, so every run sees an independent sample of the scenario, as the certifier requires. Running out of frames is an error; render at least `n` frames per scene to be safe, since the spec draws each scene with probability 1/2.
+- Frames travel through the program as the string `"<image:/path/to/frame.png>"`, because `+` joins strings, not images. `L` splits the frame off again and sends it with the question as a base64 image to an OpenAI-compatible chat endpoint, such as a vision model served by vLLM.
+- Vision models reply with free-form analyses that often mention "no obstruction" before concluding. `J_VLM_QA` therefore extracts the final yes/no with a text-only call to a judge model at temperature 0 (by default the model under test), and counts an unclear reply as wrong.
+
+```bash
+LUMOS_VLM_POOL=/path/to/pool LUMOS_VLM_MODEL=Qwen/Qwen3.5-4B LUMOS_VLM_URL=http://localhost:8000 \
+    python cli.py nl2lumos/spec_progs_claude/vlm_braking_rain.lumos --world worlds/vlm_braking_rain.py
+```
+
+Sampling defaults to temperature 0.7, top_p 0.8, top_k 20 and up to 512 reply tokens, with thinking off. The other settings (judge model and server, sampling, pool order, a JSONL log of every reply) are environment variables listed in the world's docstring.
 
 ## Language reference
 
@@ -152,6 +167,7 @@ The interpreter follows the paper's grammar (§4) and semantics (§5, Appendix A
 - **Undefined runs.** The paper does not say what `estimateProb` does when a run is undefined. The interpreter discards the run and draws another, and reports the count. The certificate is then for the probability conditioned on a defined scenario.
 - **Short-circuit `and`/`or`.** This differs from the paper's ∧/∨ only when the skipped side would be undefined.
 - **Extensions:** `>`, `<=`, `>=`, `-`, `/`, `len`, numeric strings in comparisons, `if` without `else`, and the certifiers listed above.
+- **Images.** Values are strings, numbers, sets, nodes, edges and graphs; there is no image type. A tool that renders an image returns a reference to it in a string (see [Vision specs and frame pools](#vision-specs-and-frame-pools)), which `+` then joins with the question.
 - **Not supported:**
   - Inline `Node(...)`/`Edge(...)` inside `Graph(...)`; the paper's generator prompt also forbids it.
   - `while b` without `do`.
@@ -163,6 +179,7 @@ The interpreter follows the paper's grammar (§4) and semantics (§5, Appendix A
 - `tests/test_specs.py` runs every real spec end-to-end. Each spec has a sidecar in `tests/specs/` that supplies a mock world (`externals()`) and checks the results against an exact reference model of the spec (`check(...)`): the scenario distribution, the prompts threaded through each turn, the per-run observations and the discard rate.
 - `tests/test_cli.py` covers the runner: worlds, `--trials`, tracing and exit codes. `tests/test_externals.py` covers externals of every kind: numpy and torch results, objects shared rather than copied, a transformers model in-process, and a judge over an OpenAI-compatible API.
 - `tests/test_regressions.py` has one test per correctness bug found in review: the invariant cache, observation checks, node identity, graph equality and union order, null members, list/set membership, CSV loading, world loading and long operator chains.
+- `tests/test_vlm_world.py` covers `worlds/vlm_braking_rain.py`: the frame pool, the request to the vision model and the answer extraction, with the network mocked, and the spec run end to end with the world's frame pool.
 - `tests/test_primekg.py` runs prime.lumos on the full PrimeKG against a reference computed directly from the CSV. It runs only once `data/primekg/primekg.csv` exists, and takes about 5 minutes.
 - Tests that need a server run with `LUMOS_TEST_SERVER=http://host:port` (any OpenAI-compatible endpoint, such as vLLM).
 - `tests/heldout/` holds specs kept out of interpreter development; see its README.
