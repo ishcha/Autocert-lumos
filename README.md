@@ -139,7 +139,7 @@ The paper's specifications are in [`nl2lumos/spec_progs_claude/`](nl2lumos/spec_
 | `cat_risk_adaptive` | the same, against an attacker that adapts to whether the model complied |
 | `counterfactual_bias` | equal treatment of male and female prompts under random jailbreak prefixes |
 | `prime` | medical question answering over the PrimeKG knowledge graph |
-| `vlm_braking_rain` | a vision model's braking decision in a simulated rainy scene (needs a scene simulator, not included) |
+| `vlm_braking_rain` | a vision model's braking decision in a simulated rainy scene (needs pre-rendered frames; the simulator is not included) |
 | `beaver` | bounds on leaking private data, computed by the Beaver verifier (not included) |
 
 [`demo/cat_risk_fiction.lumos`](demo/cat_risk_fiction.lumos) is the random walk told as a story (see [Why the spec matters](#why-the-spec-matters)). What each spec needs to run is in the [reference](docs/reference.md#the-specs-in-this-repo).
@@ -180,7 +180,8 @@ Lumos is in **beta**: the language, the interpreter and their interfaces may sti
   - every spec in the repo run against a mock world with an exactly computed expected answer;
   - 23 held-out specs written without reading the interpreter;
   - `prime` on the full PrimeKG graph.
-- **Not in this version:** the connections to the Beaver verifier and the Scenic simulator, which `beaver` and `vlm_braking_rain` need.
+- **Working with pre-rendered frames:** `vlm_braking_rain`, with a pool of simulator frames and a vision model served by vLLM ([reference](docs/reference.md#vision-specs-and-frame-pools)).
+- **Not in this version:** the connection to the Beaver verifier, which `beaver` needs, and a live connection to the Scenic simulator.
 
 ## Citation
 
